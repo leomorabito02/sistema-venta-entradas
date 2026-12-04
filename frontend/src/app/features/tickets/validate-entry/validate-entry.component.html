@@ -61,7 +61,7 @@
 
       <div *ngIf="!cameraActive()" class="camera-placeholder">
         <div class="camera-icon">
-          <svg class="icon" viewBox="0 0 24 24" style="width: 48px; height: 48px;"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         </div>
         <p *ngIf="cameraError()" class="error-text">{{ cameraError() }}</p>
         <button (click)="startCamera()" class="neu-btn neu-btn-bordo">

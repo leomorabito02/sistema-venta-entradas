@@ -264,6 +264,12 @@ jobs:
         working-directory: frontend
         run: pnpm exec ng build
 
+      - name: Generate Cloudflare Pages security _headers
+        working-directory: frontend
+        run: |
+          export API_URL="${{ needs.cd-deploy-backend.outputs.service_url }}"
+          envsubst '${API_URL}' < src/_headers.template > dist/frontend/browser/_headers
+
       - name: Deploy to Cloudflare Pages
         id: deploy-cf
         uses: cloudflare/wrangler-action@v3
