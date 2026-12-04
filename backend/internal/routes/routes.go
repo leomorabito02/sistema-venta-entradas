@@ -36,9 +36,9 @@ func SetupRoutes(cfg RouterConfig) http.Handler {
 	// Global Security, CORS & Recovery Middlewares
 	var handler http.Handler = mux
 	handler = middlewares.MaxBodySize(1<<20, cfg.JSONView)(handler) // 1MB payload limit
-	handler = middlewares.SecurityHeaders(handler)
 	handler = middlewares.CORS(buildAllowedOrigins())(handler)
 	handler = middlewares.ValidateAntiCSRF(cfg.JSONView)(handler)
+	handler = middlewares.SecurityHeaders(handler)
 	handler = middlewares.Recovery(cfg.JSONView)(handler)
 	handler = middlewares.RequestLogger(handler)
 
