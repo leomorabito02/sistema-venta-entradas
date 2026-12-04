@@ -18,7 +18,7 @@ function cleanup {
   if [ -n "$API_PID" ]; then
     kill $API_PID || true
   fi
-  docker rm -f security_test_db || true
+  docker rm -f security_test_db >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -57,6 +57,7 @@ if [ $SCA_EXIT -eq 0 ]; then
   echo "✅ SCA passed."
 else
   echo "❌ SCA found vulnerabilities. Check sca_report.txt"
+  cat sca_report.txt
 fi
 
 echo ""
