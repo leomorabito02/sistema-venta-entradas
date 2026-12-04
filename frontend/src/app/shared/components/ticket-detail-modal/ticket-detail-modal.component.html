@@ -1,0 +1,115 @@
+<div *ngIf="isOpen && ticket" class="modal-backdrop" (click)="closed.emit()" (keydown.escape)="closed.emit()" tabindex="-1">
+  <div class="neu-card modal-card" (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h2>
+        Detalle del Bono #{{ ticket.ticketNumber || ticket.id.slice(0, 6) }}
+      </h2>
+      <button class="btn-close" (click)="closed.emit()">✕</button>
+    </div>
+
+    <div class="modal-body">
+      <div *ngIf="qrDataUrl()" class="qr-container">
+        <img [src]="qrDataUrl()" alt="Código QR del Bono" class="qr-image" />
+        <p class="qr-caption">Escanea el QR para acceder o autoriza directamente abajo</p>
+      </div>
+
+      <div class="code-highlight-box neu-card">
+        <div class="highlight-item">
+          <span class="hl-label">Código de 4 Dígitos</span>
+          <span class="hl-code">{{ ticket.fourDigitCode }}</span>
+        </div>
+        <div class="highlight-item">
+          <span class="hl-label">Estado Actual</span>
+          <span
+            class="neu-badge"
+            [ngClass]="{
+              'neu-badge-vendido': ticket.status === 'VENDIDO',
+              'neu-badge-usado': ticket.status === 'USADO_ENTRADA' || ticket.status === 'USADO_COMIDA',
+              'neu-badge-anulado': ticket.status === 'ANULADO'
+            }"
+          >
+            {{ formatStatus(ticket.status) }}
+          </span>
+        </div>
+      </div>
+
+      <div class="detail-grid">
+        <div class="detail-group">
+          <span class="detail-label">Comprador:</span>
+          <strong>{{ ticket.buyerName || 'Cliente General' }}</strong>
+        </div>
+        <div class="detail-group">
+          <span class="detail-label">Vendedor:</span>
+          <strong>{{ ticket.sellerName || 'Sistema / Vendedor' }}</strong>
+        </div>
+        <div class="detail-group">
+          <span class="detail-label">Tipo de Bono:</span>
+          <span>{{ formatType(ticket.ticketType) }}</span>
+        </div>
+        <div class="detail-group">
+          <span class="detail-label">Canal de Venta:</span>
+          <span>{{ ticket.saleSource === 'ANTICIPADA' ? 'ANTICIPADA' : 'PUERTA' }}</span>
+        </div>
+        <div class="detail-group" *ngIf="ticket.quotaSource || ticket.saleSource === 'PUERTA'">
+          <span class="detail-label">Origen de Cuota:</span>
+          <span class="quota-tag" [class.personal]="ticket.quotaSource === 'PERSONAL'" [class.libre]="ticket.quotaSource === 'LIBRE'" [class.no-aplica]="ticket.saleSource === 'PUERTA' || ticket.quotaSource === 'NO_APLICA'">
+            {{ ticket.saleSource === 'PUERTA' || ticket.quotaSource === 'NO_APLICA' ? 'No aplica' : (ticket.quotaSource === 'PERSONAL' ? 'Cuota Personal de Vendedor' : 'Cuota Compartida / Libre (Global)') }}
+          </span>
+        </div>
+        <div class="detail-group">
+          <span class="detail-label">Monto Pagado:</span>
+          <strong class="text-success">${{ ticket.pricePaid | number:'1.2-2' }}</strong>
+        </div>
+        <div class="detail-group" *ngIf="ticket.entryValidatedAt">
+          <span class="detail-label">Entrada Validada:</span>
+          <strong>
+            {{ ticket.entryValidatedAt | date:'dd/MM/yyyy HH:mm' }} hs
+            <span *ngIf="ticket.entryValidatorName"> por {{ ticket.entryValidatorName }}</span>
+          </strong>
+        </div>
+        <div class="detail-group" *ngIf="ticket.foodValidatedAt">
+          <span class="detail-label">Choripán Entregado:</span>
+          <strong>
+            {{ ticket.foodValidatedAt | date:'dd/MM/yyyy HH:mm' }} hs
+            <span *ngIf="ticket.foodValidatorName"> por {{ ticket.foodValidatorName }}</span>
+          </strong>
+        </div>
+      </div>
+
+      <div class="public-url-box">
+        <label for="public-validation-url-detail">Enlace para el cliente:</label>
+        <div class="url-input-group">
+          <input id="public-validation-url-detail" type="text" readonly [value]="'/tickets/public/' + ticket.publicToken" class="neu-input" />
+          <button class="neu-btn neu-btn-bordo" (click)="copyUrl.emit(ticket)">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> {{ copied ? '¡Copiado! ✓' : 'Copiar Link' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="direct-authorize-section" *ngIf="ticket.status === 'VENDIDO'">
+        <button class="neu-btn neu-btn-authorize" [disabled]="authorizing" (click)="authorizeEntry.emit()">
+          <span *ngIf="authorizing" class="neu-spinner"></span>
+          <svg *ngIf="!authorizing" class="icon" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span>{{ authorizing ? 'Autorizando Ingreso...' : 'Autorizar / Validar Ingreso Ahora' }}</span>
+        </button>
+      </div>
+      <div class="direct-authorize-section" *ngIf="ticket.status === 'USADO_ENTRADA' || ticket.status === 'USADO_COMIDA'">
+        <div class="badge-authorized-success">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span>✓ Entrada Validada / En la fiesta</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button
+        *ngIf="allowAnnul && ticket.status === 'VENDIDO'"
+        class="neu-btn btn-annul"
+        (click)="annulRequested.emit(ticket)"
+      >
+        <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg> Anular Ticket
+      </button>
+      <button class="neu-btn" (click)="closed.emit()">Cerrar</button>
+    </div>
+  </div>
+</div>

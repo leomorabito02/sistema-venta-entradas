@@ -96,7 +96,9 @@
               "src/environments/**",
               "src/app/core/services/firebase-auth.service.ts",
               "src/app/features/tickets/validate-entry/validate-entry.component.ts",
-              "src/app/features/tickets/validate-food/validate-food.component.ts"
+              "src/app/features/tickets/validate-food/validate-food.component.ts",
+              "src/app/shared/components/ticket-validator/ticket-validator.component.ts",
+              "src/app/shared/components/ticket-detail-modal/ticket-detail-modal.component.ts"
             ],
             "assets": ["src/favicon.ico", "src/assets"],
             "styles": ["src/styles.css"],

@@ -1,18 +1,18 @@
 import { Component, OnInit, inject, signal, computed, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import QRCode from 'qrcode';
 import { ApiService } from '../../../core/services/api.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { QuickSaleService } from '../../../core/services/quick-sale.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { Ticket, User } from '../../../core/models/api.models';
 import { SkeletonLoaderComponent } from '../../../shared/components/skeleton-loader/skeleton-loader.component';
+import { TicketDetailModalComponent } from '../../../shared/components/ticket-detail-modal/ticket-detail-modal.component';
 
 @Component({
   selector: 'app-ticket-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, SkeletonLoaderComponent],
+  imports: [CommonModule, FormsModule, SkeletonLoaderComponent, TicketDetailModalComponent],
   templateUrl: './ticket-list.component.html',
   styleUrl: './ticket-list.component.css'
 })
@@ -45,28 +45,7 @@ export class TicketListComponent implements OnInit {
   annulReason = signal<string>('');
   annulling = signal<boolean>(false);
   copiedPublicUrl = signal<boolean>(false);
-  detailQrDataUrl = signal<string | null>(null);
   authorizingDetailEntry = signal<boolean>(false);
-
-  generateDetailQrCode(ticket: Ticket): void {
-    if (!ticket?.publicToken) return;
-    const fullUrl = `${window.location.origin}/tickets/public/${ticket.publicToken}`;
-
-    const qrFn = QRCode.toDataURL || (QRCode as any).default?.toDataURL;
-    if (typeof qrFn === 'function') {
-      qrFn(fullUrl, {
-        width: 220,
-        margin: 2,
-        errorCorrectionLevel: 'M',
-        color: { dark: '#1a101f', light: '#ffffff' }
-      })
-        .then((url: string) => {
-          this.detailQrDataUrl.set(url);
-          this.cdr.detectChanges();
-        })
-        .catch((err: any) => console.error('Error generating detail QR code:', err));
-    }
-  }
 
   authorizeDetailEntryNow(): void {
     const ticket = this.selectedTicket();
@@ -100,9 +79,7 @@ export class TicketListComponent implements OnInit {
   // Detail Modal methods
   openDetail(t: Ticket): void {
     this.selectedTicket.set(t);
-    this.detailQrDataUrl.set(null);
     this.copiedPublicUrl.set(false);
-    this.generateDetailQrCode(t);
     this.showDetailModal.set(true);
   }
   readonly filteredTickets = computed(() => {

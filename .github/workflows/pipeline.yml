@@ -181,6 +181,9 @@ jobs:
         with:
           context: ./backend
           file: ./backend/Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
           push: true
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}
@@ -203,6 +206,36 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
 
+      - name: Build Cloud Run env_vars YAML file
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          JWT_ACCESS_EXPIRATION_MINUTES: ${{ secrets.JWT_ACCESS_EXPIRATION_MINUTES }}
+          ALLOWED_ORIGINS: ${{ secrets.ALLOWED_ORIGINS }}
+          INITIAL_ADMIN_EMAIL: ${{ secrets.INITIAL_ADMIN_EMAIL }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          keys = [
+            "DATABASE_URL",
+            "JWT_SECRET",
+            "JWT_ACCESS_EXPIRATION_MINUTES",
+            "ALLOWED_ORIGINS",
+            "INITIAL_ADMIN_EMAIL",
+            "FIREBASE_PROJECT_ID",
+            "FIREBASE_CREDENTIALS_JSON",
+          ]
+          with open("env.yaml", "w", encoding="utf-8") as f:
+            for k in keys:
+              v = os.environ.get(k, "")
+              if k == "FIREBASE_CREDENTIALS_JSON" and v.startswith("FIREBASE_CREDENTIALS_JSON="):
+                v = v[len("FIREBASE_CREDENTIALS_JSON="):]
+              f.write(f"{k}: {json.dumps(v)}\n")
+          os.chmod("env.yaml", 0o600)
+          EOF
+
       - name: Deploy Backend to Cloud Run
         id: deploy-backend
         uses: google-github-actions/deploy-cloudrun@v2
@@ -210,16 +243,13 @@ jobs:
           service: 'sistema-entradas-backend-${{ needs.cd-setup.outputs.service_suffix }}'
           region: '${{ secrets.GCP_REGION }}'
           project_id: '${{ secrets.GCP_PROJECT_ID }}'
-          image: '${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}'
+          image: 'docker.io/${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}'
           flags: '--allow-unauthenticated --min-instances=0 --max-instances=5 --cpu=1 --memory=4Gi --service-account=${{ secrets.GCP_SERVICE_ACCOUNT }}'
-          env_vars: |-
-            DATABASE_URL=${{ secrets.DATABASE_URL }}
-            JWT_SECRET=${{ secrets.JWT_SECRET }}
-            JWT_ACCESS_EXPIRATION_MINUTES=${{ secrets.JWT_ACCESS_EXPIRATION_MINUTES }}
-            ALLOWED_ORIGINS=${{ secrets.ALLOWED_ORIGINS }}
-            INITIAL_ADMIN_EMAIL=${{ secrets.INITIAL_ADMIN_EMAIL }}
-            FIREBASE_PROJECT_ID=${{ secrets.FIREBASE_PROJECT_ID }}
-            FIREBASE_CREDENTIALS_JSON=${{ secrets.FIREBASE_CREDENTIALS_JSON }}
+          env_vars_file: env.yaml
+
+      - name: Cleanup env_vars YAML file
+        if: always()
+        run: rm -f env.yaml
 
 # ============================================================================
 # STAGE 5: CD — DEPLOY FRONTEND (Cloudflare Pages)

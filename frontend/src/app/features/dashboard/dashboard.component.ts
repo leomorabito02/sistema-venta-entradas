@@ -9,11 +9,12 @@ import { QuickSaleService } from '../../core/services/quick-sale.service';
 import { ToastService } from '../../core/services/toast.service';
 import { Ticket, User, DashboardStats, SellerRankingItem } from '../../core/models/api.models';
 import { SkeletonLoaderComponent } from '../../shared/components/skeleton-loader/skeleton-loader.component';
+import { TicketDetailModalComponent } from '../../shared/components/ticket-detail-modal/ticket-detail-modal.component';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, SkeletonLoaderComponent],
+  imports: [CommonModule, FormsModule, RouterLink, SkeletonLoaderComponent, TicketDetailModalComponent],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.css'
 })
@@ -340,7 +341,6 @@ export class DashboardComponent implements OnInit {
   createdTicket = signal<any>(null);
   copiedPublicUrl = signal<boolean>(false);
   modalQrDataUrl = signal<string | null>(null);
-  detailQrDataUrl = signal<string | null>(null);
   authorizingModalEntry = signal<boolean>(false);
   authorizingDetailEntry = signal<boolean>(false);
   issueIdempotencyKey = signal<string>(crypto.randomUUID());
@@ -437,26 +437,6 @@ export class DashboardComponent implements OnInit {
           this.cdr.detectChanges();
         })
         .catch((err: any) => console.error('Error generating modal QR code:', err));
-    }
-  }
-
-  generateDetailQrCode(ticket: Ticket): void {
-    if (!ticket?.publicToken) return;
-    const fullUrl = `${window.location.origin}/tickets/public/${ticket.publicToken}`;
-
-    const qrFn = QRCode.toDataURL || (QRCode as any).default?.toDataURL;
-    if (typeof qrFn === 'function') {
-      qrFn(fullUrl, {
-        width: 220,
-        margin: 2,
-        errorCorrectionLevel: 'M',
-        color: { dark: '#1a101f', light: '#ffffff' }
-      })
-        .then((url: string) => {
-          this.detailQrDataUrl.set(url);
-          this.cdr.detectChanges();
-        })
-        .catch((err: any) => console.error('Error generating detail QR code:', err));
     }
   }
 
@@ -581,9 +561,7 @@ export class DashboardComponent implements OnInit {
 
   openDetail(t: Ticket): void {
     this.selectedTicket.set(t);
-    this.detailQrDataUrl.set(null);
     this.copiedPublicUrl.set(false);
-    this.generateDetailQrCode(t);
     this.showDetailModal.set(true);
   }
 
