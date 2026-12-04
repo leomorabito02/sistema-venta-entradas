@@ -163,6 +163,8 @@ jobs:
     needs: [ci-gate, cd-setup]
     environment: ${{ needs.cd-setup.outputs.env_name }}
     if: (github.event_name == 'workflow_dispatch' || github.ref_name == 'main' || github.ref_name == 'testing' || github.base_ref == 'main' || github.base_ref == 'testing') && github.ref_name != 'develop' && github.base_ref != 'develop'
+    outputs:
+      digest: ${{ steps.build-push.outputs.digest }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -177,6 +179,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build and push Backend Image
+        id: build-push
         uses: docker/build-push-action@v6
         with:
           context: ./backend
@@ -185,9 +188,17 @@ jobs:
           provenance: false
           sbom: false
           push: true
+          outputs: type=image,oci-mediatypes=false
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}
             ${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}
+
+      - name: Verify image manifest on Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          IMAGE_DIGEST: ${{ steps.build-push.outputs.digest }}
+        run: |
+          docker buildx imagetools inspect "docker.io/${DOCKERHUB_USERNAME}/sistema-entradas-backend@${IMAGE_DIGEST}"
 
 # ============================================================================
 # STAGE 4: CD — DEPLOY BACKEND (Cloud Run)
@@ -243,15 +254,24 @@ jobs:
         id: deploy-backend
         env:
           SERVICE_NAME: sistema-entradas-backend-${{ needs.cd-setup.outputs.service_suffix }}
-          IMAGE_URI: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}
+          IMAGE_BY_DIGEST: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend@${{ needs.build-push-backend.outputs.digest }}
+          IMAGE_BY_TAG: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}
           GCP_REGION: ${{ secrets.GCP_REGION }}
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
         run: |
-          for attempt in 1 2 3; do
-            echo "Deploying ${SERVICE_NAME} (attempt ${attempt}/3)..."
+          WAIT_TIMES=(0 20 35 50)
+          IMAGES=("${IMAGE_BY_DIGEST}" "${IMAGE_BY_TAG}" "${IMAGE_BY_DIGEST}" "${IMAGE_BY_TAG}")
+          for idx in 0 1 2 3; do
+            WAIT="${WAIT_TIMES[$idx]}"
+            TARGET_IMAGE="${IMAGES[$idx]}"
+            if [ "${WAIT}" -gt 0 ]; then
+              echo "Waiting ${WAIT}s for Docker Hub / mirror.gcr.io sync..."
+              sleep "${WAIT}"
+            fi
+            echo "Deploying ${SERVICE_NAME} (attempt $((idx + 1))/4)..."
             if gcloud run deploy "${SERVICE_NAME}" \
-              --image="${IMAGE_URI}" \
+              --image="${TARGET_IMAGE}" \
               --region="${GCP_REGION}" \
               --project="${GCP_PROJECT_ID}" \
               --env-vars-file=env.yaml \
@@ -263,15 +283,15 @@ jobs:
               --service-account="${GCP_SERVICE_ACCOUNT}" \
               --update-labels="managed-by=github-actions,commit-sha=${GITHUB_SHA}" \
               --quiet; then
+              DEPLOY_OK=1
               break
             fi
-            if [ "${attempt}" -eq 3 ]; then
-              echo "::error::Cloud Run deploy failed after 3 attempts."
-              exit 1
-            fi
-            echo "Retrying in 15s for mirror.gcr.io propagation..."
-            sleep 15
           done
+
+          if [ "${DEPLOY_OK:-0}" -ne 1 ]; then
+            echo "::error::Cloud Run deploy failed after 4 attempts."
+            exit 1
+          fi
 
           SERVICE_URL="$(gcloud run services describe "${SERVICE_NAME}" \
             --region="${GCP_REGION}" \
