@@ -250,28 +250,39 @@ jobs:
           os.chmod("env.yaml", 0o600)
           EOF
 
+      - name: Pre-warm image manifest in mirror.gcr.io
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          IMAGE_TAG: ${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}
+        run: |
+          MIRROR_REF="mirror.gcr.io/${DOCKERHUB_USERNAME}/sistema-entradas-backend:${IMAGE_TAG}"
+          for attempt in $(seq 1 12); do
+            echo "Checking mirror.gcr.io cache (attempt ${attempt}/12)..."
+            if docker manifest inspect "${MIRROR_REF}" >/dev/null 2>&1; then
+              echo "Manifest cached and available in mirror.gcr.io."
+              exit 0
+            fi
+            if [ "${attempt}" -eq 12 ]; then
+              echo "::warning::mirror.gcr.io did not warm within 12 attempts; proceeding to deploy with retries."
+              exit 0
+            fi
+            echo "mirror.gcr.io upstream quota busy; retrying in 20s..."
+            sleep 20
+          done
+
       - name: Deploy Backend to Cloud Run
         id: deploy-backend
         env:
           SERVICE_NAME: sistema-entradas-backend-${{ needs.cd-setup.outputs.service_suffix }}
-          IMAGE_BY_DIGEST: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend@${{ needs.build-push-backend.outputs.digest }}
-          IMAGE_BY_TAG: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}
+          IMAGE_URI: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}
           GCP_REGION: ${{ secrets.GCP_REGION }}
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
         run: |
-          WAIT_TIMES=(0 20 35 50)
-          IMAGES=("${IMAGE_BY_DIGEST}" "${IMAGE_BY_TAG}" "${IMAGE_BY_DIGEST}" "${IMAGE_BY_TAG}")
-          for idx in 0 1 2 3; do
-            WAIT="${WAIT_TIMES[$idx]}"
-            TARGET_IMAGE="${IMAGES[$idx]}"
-            if [ "${WAIT}" -gt 0 ]; then
-              echo "Waiting ${WAIT}s for Docker Hub / mirror.gcr.io sync..."
-              sleep "${WAIT}"
-            fi
-            echo "Deploying ${SERVICE_NAME} (attempt $((idx + 1))/4)..."
+          for attempt in 1 2 3; do
+            echo "Deploying ${SERVICE_NAME} (attempt ${attempt}/3)..."
             if gcloud run deploy "${SERVICE_NAME}" \
-              --image="${TARGET_IMAGE}" \
+              --image="${IMAGE_URI}" \
               --region="${GCP_REGION}" \
               --project="${GCP_PROJECT_ID}" \
               --env-vars-file=env.yaml \
@@ -286,10 +297,14 @@ jobs:
               DEPLOY_OK=1
               break
             fi
+            if [ "${attempt}" -lt 3 ]; then
+              echo "Deploy failed (likely mirror.gcr.io quota); retrying in 25s..."
+              sleep 25
+            fi
           done
 
           if [ "${DEPLOY_OK:-0}" -ne 1 ]; then
-            echo "::error::Cloud Run deploy failed after 4 attempts."
+            echo "::error::Cloud Run deploy failed after 3 attempts."
             exit 1
           fi
 
