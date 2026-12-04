@@ -206,6 +206,9 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
 
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
       - name: Build Cloud Run env_vars YAML file
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -238,14 +241,43 @@ jobs:
 
       - name: Deploy Backend to Cloud Run
         id: deploy-backend
-        uses: google-github-actions/deploy-cloudrun@v2
-        with:
-          service: 'sistema-entradas-backend-${{ needs.cd-setup.outputs.service_suffix }}'
-          region: '${{ secrets.GCP_REGION }}'
-          project_id: '${{ secrets.GCP_PROJECT_ID }}'
-          image: 'docker.io/${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}'
-          flags: '--allow-unauthenticated --min-instances=0 --max-instances=5 --cpu=1 --memory=4Gi --service-account=${{ secrets.GCP_SERVICE_ACCOUNT }}'
-          env_vars_file: env.yaml
+        env:
+          SERVICE_NAME: sistema-entradas-backend-${{ needs.cd-setup.outputs.service_suffix }}
+          IMAGE_URI: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/sistema-entradas-backend:${{ needs.cd-setup.outputs.service_suffix }}-${{ github.sha }}
+          GCP_REGION: ${{ secrets.GCP_REGION }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          for attempt in 1 2 3; do
+            echo "Deploying ${SERVICE_NAME} (attempt ${attempt}/3)..."
+            if gcloud run deploy "${SERVICE_NAME}" \
+              --image="${IMAGE_URI}" \
+              --region="${GCP_REGION}" \
+              --project="${GCP_PROJECT_ID}" \
+              --env-vars-file=env.yaml \
+              --allow-unauthenticated \
+              --min-instances=0 \
+              --max-instances=5 \
+              --cpu=1 \
+              --memory=4Gi \
+              --service-account="${GCP_SERVICE_ACCOUNT}" \
+              --update-labels="managed-by=github-actions,commit-sha=${GITHUB_SHA}" \
+              --quiet; then
+              break
+            fi
+            if [ "${attempt}" -eq 3 ]; then
+              echo "::error::Cloud Run deploy failed after 3 attempts."
+              exit 1
+            fi
+            echo "Retrying in 15s for mirror.gcr.io propagation..."
+            sleep 15
+          done
+
+          SERVICE_URL="$(gcloud run services describe "${SERVICE_NAME}" \
+            --region="${GCP_REGION}" \
+            --project="${GCP_PROJECT_ID}" \
+            --format='value(status.url)')"
+          echo "url=${SERVICE_URL}" >> "$GITHUB_OUTPUT"
 
       - name: Cleanup env_vars YAML file
         if: always()
